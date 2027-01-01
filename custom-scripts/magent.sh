@@ -1,0 +1,206 @@
+#!/bin/sh
+# magent - monitor-agent manager (install / status / restart / update / uninstall).
+# Downloads only from GitHub (monitor-probe); the hub's own /install.sh and /agent/* are not needed.
+#
+#   magent                      interactive menu
+#   magent status | restart | update | uninstall
+#   magent install --server https://hub.example.com <token>
+#   MONITOR_SERVER=https://hub.example.com magent install <token>
+#
+# Compatibility: when called through the symlinks monitor-agent-update or
+# monitor-agent-install it behaves like "magent update" / "magent install".
+set -u
+
+ROOT=/opt/monitor
+BIN_PATH=$ROOT/monitor-agent
+ENV_FILE=$ROOT/agent.env
+CACHE=/var/cache/monitor-agent-dl
+LOG_FILE=/var/log/monitor-agent.log
+SERVICE=monitor-agent
+
+say() { printf '%s\n' "$*"; }
+err() { printf '错误：%s\n' "$*" >&2; }
+
+need_root() { [ "$(id -u)" = 0 ] || { err "请用 root 运行"; exit 1; }; }
+
+init_system() {
+	if [ -d /run/systemd/system ]; then echo systemd
+	elif command -v rc-service >/dev/null 2>&1; then echo openrc
+	else echo unknown; fi
+}
+
+arch_name() {
+	case "$(uname -m)" in
+		x86_64 | amd64) echo x86_64 ;;
+		aarch64 | arm64) echo aarch64 ;;
+		*) return 1 ;;
+	esac
+}
+
+installed() { [ -f "$ENV_FILE" ] && [ -x "$BIN_PATH" ]; }
+
+agent_pid() {
+	# the supervised process is /opt/monitor/monitor-agent; match the start of its argv
+	for p in /proc/[0-9]*; do
+		[ -r "$p/cmdline" ] || continue
+		cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)
+		case "$cmd" in "$BIN_PATH "* | "$BIN_PATH") echo "${p#/proc/}"; return 0 ;; esac
+	done
+	return 1
+}
+
+# ---- downloads (GitHub only) ----
+fetch_binary() {   # -> $CACHE/<asset>, prints path
+	a=$(arch_name) || { err "不支持的 CPU 架构：$(uname -m)"; return 1; }
+	asset="monitor-agent-$a-unknown-linux-musl"
+	mkdir -p "$CACHE"
+	curl -fsSL --max-time 300 "https://github.com/monitor-probe/agent/releases/latest/download/$asset" -o "$CACHE/$asset" ||
+		{ err "从 GitHub 下载 agent 失败"; return 1; }
+	chmod 755 "$CACHE/$asset"
+	echo "$CACHE/$asset"
+}
+
+fetch_installer() {  # official install.sh from the latest monitor release -> $CACHE/install.sh
+	mkdir -p "$CACHE"
+	tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/monitor-probe/monitor/releases/latest |
+		sed -n 's#.*/tag/##p' | tr -d '\r')
+	[ -n "$tag" ] || { err "读取 monitor 最新版本号失败"; return 1; }
+	curl -fsSL --max-time 60 "https://raw.githubusercontent.com/monitor-probe/monitor/$tag/install.sh" -o "$CACHE/install.sh" ||
+		{ err "下载官方 install.sh 失败"; return 1; }
+	say "官方 install.sh：monitor $tag"
+}
+
+# ---- actions ----
+do_status() {
+	init=$(init_system)
+	say "== monitor-agent 状态 =="
+	if ! installed; then say "未安装（找不到 $ENV_FILE 或 $BIN_PATH）"; return 1; fi
+	server=$(sed -n 's/^MONITOR_SERVER=//p' "$ENV_FILE" | tail -n 1)
+	say "hub 地址：  ${server:-未知}"
+	case "$init" in
+		systemd)
+			say "服务状态：  $(systemctl is-active $SERVICE 2>/dev/null)（开机自启：$(systemctl is-enabled $SERVICE 2>/dev/null)）" ;;
+		openrc)
+			st=$(rc-service $SERVICE status 2>/dev/null | sed -n 's/.*status: *//p')
+			en=$(rc-update show default 2>/dev/null | grep -q "^ *$SERVICE " && echo 是 || echo 否)
+			say "服务状态：  ${st:-unknown}（开机自启：$en）" ;;
+		*) say "服务状态：  无法识别 init 系统" ;;
+	esac
+	if pid=$(agent_pid); then
+		rss=$(sed -n 's/^VmRSS:[[:space:]]*//p' /proc/$pid/status 2>/dev/null)
+		interval=$(tr '\0' ' ' < /proc/$pid/cmdline | sed -n 's/.*--interval \([0-9]*\).*/\1/p')
+		say "进程：      PID $pid，内存 ${rss:-?}，上报间隔 ${interval:-?} 秒"
+	else
+		say "进程：      未运行"
+	fi
+	if command -v ss >/dev/null 2>&1 && [ -n "${pid:-}" ]; then
+		conn=$(ss -tnp 2>/dev/null | grep "pid=$pid," | awk '{print $1, $5}' | head -n 1)
+		say "连接：      ${conn:-无连接}"
+	fi
+	say "程序 sha256：$(sha256sum "$BIN_PATH" | cut -c1-16)"
+	say "-- 最近日志 --"
+	if [ "$init" = systemd ]; then journalctl -u $SERVICE -n 5 --no-pager 2>/dev/null
+	else tail -n 5 "$LOG_FILE" 2>/dev/null; fi
+}
+
+do_restart() {
+	installed || { err "未安装 agent"; return 1; }
+	case "$(init_system)" in
+		systemd) systemctl restart $SERVICE ;;
+		openrc) rc-service $SERVICE restart ;;
+		*) err "无法识别 init 系统"; return 1 ;;
+	esac || { err "重启失败"; return 1; }
+	sleep 2
+	if pid=$(agent_pid); then say "已重启，PID $pid"; else err "重启后进程未运行，请查看日志"; return 1; fi
+}
+
+do_update() {
+	installed || { err "本机没有安装 agent，请用 install"; return 1; }
+	bin=$(fetch_binary) || return 1
+	if cmp -s "$bin" "$BIN_PATH"; then
+		say "已是最新版本，不重启服务"
+		return 0
+	fi
+	fetch_installer || return 1
+	sh "$CACHE/install.sh" --upgrade --binary "$bin"
+}
+
+do_install() {
+	server="${MONITOR_SERVER:-}"; token=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--server) [ $# -ge 2 ] || { err "--server 后面要跟地址"; return 2; }; server="$2"; shift 2 ;;
+			--server=*) server="${1#--server=}"; shift ;;
+			-*) err "未知参数：$1"; return 2 ;;
+			*) token="$1"; shift ;;
+		esac
+	done
+	if [ -z "$server" ] && [ -t 0 ]; then printf 'hub 地址（如 https://hub.example.com）：'; read -r server; fi
+	if [ -z "$token" ] && [ -t 0 ]; then printf '节点 token（面板 > 节点 > 安装按钮）：'; read -r token; fi
+	[ -n "$server" ] && [ -n "$token" ] || { err "需要 hub 地址和节点 token"; return 2; }
+	if installed; then
+		printf '本机已安装 agent，继续将用新 token 覆盖安装，确定吗？[y/N] '
+		read -r ans; case "$ans" in y | Y | yes) ;; *) say "已取消"; return 0 ;; esac
+	fi
+	bin=$(fetch_binary) || return 1
+	fetch_installer || return 1
+	sh "$CACHE/install.sh" --server "$server" --token "$token" --binary "$bin"
+}
+
+do_uninstall() {
+	installed || [ -f /etc/systemd/system/$SERVICE.service ] || [ -f /etc/init.d/$SERVICE ] ||
+		{ say "本机没有安装 agent"; return 0; }
+	printf '确定卸载 monitor-agent 吗？面板中的节点记录需要另外手动删除。输入 yes 确认：'
+	read -r ans
+	[ "$ans" = yes ] || { say "已取消"; return 0; }
+	if [ ! -f "$CACHE/install.sh" ]; then fetch_installer || return 1; fi
+	sh "$CACHE/install.sh" --uninstall
+	say "提示：本管理脚本仍保留在 /usr/local/bin/magent，以后可用 magent install 重新安装。"
+}
+
+menu() {
+	while :; do
+		say ""
+		say "======== monitor-agent 管理 ========"
+		say "  1) 查看状态"
+		say "  2) 重启"
+		say "  3) 升级"
+		say "  4) 卸载"
+		say "  5) 安装（新节点）"
+		say "  0) 退出"
+		printf '请选择 [0-5]：'
+		read -r choice || exit 0
+		say ""
+		case "$choice" in
+			1) do_status ;;
+			2) do_restart ;;
+			3) do_update ;;
+			4) do_uninstall ;;
+			5) do_install ;;
+			0 | q | Q) exit 0 ;;
+			*) say "无效选项：$choice" ;;
+		esac
+	done
+}
+
+need_root
+command -v curl >/dev/null 2>&1 || { err "需要 curl"; exit 1; }
+
+case "$(basename "$0")" in
+	monitor-agent-update) do_update; exit $? ;;
+	monitor-agent-install) do_install "$@"; exit $? ;;
+esac
+
+if [ $# -eq 0 ]; then
+	if [ -t 0 ]; then menu; else err "非交互环境请指定子命令：status|restart|update|uninstall|install"; exit 2; fi
+fi
+cmd="$1"; shift
+case "$cmd" in
+	status) do_status ;;
+	restart) do_restart ;;
+	update | upgrade) do_update ;;
+	uninstall) do_uninstall ;;
+	install) do_install "$@" ;;
+	-h | --help | help) sed -n '2,12p' "$0" ;;
+	*) err "未知子命令：$cmd"; exit 2 ;;
+esac

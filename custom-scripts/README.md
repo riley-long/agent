@@ -1,50 +1,57 @@
 # custom-scripts
 
-用于从 GitHub 直接拉取并安装或升级 `monitor-agent` 的辅助脚本（不依赖 hub 自身的 `/install.sh` 和 `/agent/*` 下载接口）。
+从 GitHub 直接安装、升级和管理 `monitor-agent` 的辅助脚本，不依赖 hub 自身的 `/install.sh` 和 `/agent/*` 下载接口。
 
-本目录不硬编码任何面板域名或节点令牌，可安全存放于公开 fork 中。
+本目录不硬编码任何面板域名或节点令牌，可以放在公开仓库里。
 
 ## 文件说明
 
 | 文件 | 作用 |
 |---|---|
-| `setup-helper.sh` | 一键将辅助脚本安装到 `/usr/local/bin/monitor-agent-install`，并创建 `monitor-agent-update` 软链接；不会改动或重启正在运行的 agent |
-| `monitor-agent-install.sh` | 辅助脚本本体，支持安装新节点和升级已有节点 |
+| `setup-helper.sh` | 一键把 `magent` 装到 `/usr/local/bin/magent`，并建立兼容命令 `monitor-agent-update`、`monitor-agent-install`；不会改动或重启正在运行的 agent |
+| `magent.sh` | 管理脚本本体：菜单式查看状态、重启、升级、卸载、安装 |
+| `monitor-agent-install.sh` | 旧版脚本，已被 `magent.sh` 取代，仅为兼容保留 |
 
-## 一键安装辅助脚本（在目标 VPS 上以 root 执行）
+## 一键安装管理脚本（在目标 VPS 上以 root 执行）
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/riley-long/agent/main/custom-scripts/setup-helper.sh | sh
 ```
 
-如果目标机器已将仓库 clone 到本地，也可直接把 `monitor-agent-install.sh` 复制到 `/usr/local/bin/monitor-agent-install`，加可执行权限后建立同名软链接 `monitor-agent-update`。
+重复运行即可把 `magent` 更新到仓库里的最新版。
 
 ## 使用方法
 
-### 1. 升级已有节点
+### 菜单方式
 
 ```sh
-monitor-agent-update
+magent
 ```
 
-- 从 GitHub 下载最新的 `monitor-agent` 二进制到 `/var/cache/monitor-agent-dl/`。
-- 通过 `cmp -s` 与已安装的 `/opt/monitor/monitor-agent` 逐字节对比：**一致则直接退出，不重启服务**。
-- 有新版时才从 `monitor-probe/monitor` 最新正式版获取官方 `install.sh` 并以 `--upgrade --binary` 完成升级，沿用原有的地址和令牌。
-
-### 2. 安装新节点
-
-```sh
-monitor-agent-install --server https://<面板域名> <节点token>
+```
+======== monitor-agent 管理 ========
+  1) 查看状态
+  2) 重启
+  3) 升级
+  4) 卸载
+  5) 安装（新节点）
+  0) 退出
 ```
 
-也可以通过环境变量传入面板地址：
+### 命令方式
 
-```sh
-MONITOR_SERVER=https://<面板域名> monitor-agent-install <节点token>
-```
+| 命令 | 作用 |
+|---|---|
+| `magent status` | 服务状态、开机自启、hub 地址、进程 PID、内存、上报间隔、连接和最近日志 |
+| `magent restart` | 重启 agent 服务 |
+| `magent update` | 下载最新 agent 与本机程序逐字节比对，**相同则不重启**；有新版才用官方 `install.sh --upgrade` 升级，沿用原有 hub 地址、token 和上报间隔 |
+| `magent uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载；面板中的节点记录需手动删除 |
+| `magent install --server https://<面板域名> <节点token>` | 安装新节点；也可用 `MONITOR_SERVER=https://<面板域名> magent install <节点token>`，或在菜单里按提示输入 |
+
+兼容旧用法：`monitor-agent-update` 等同于 `magent update`，`monitor-agent-install` 等同于 `magent install`。
 
 ## 说明
 
-- 支持 `x86_64`（`amd64`）与 `aarch64`（`arm64`）架构的 Linux（Debian、Ubuntu、Alpine）。
+- 支持 `x86_64`（`amd64`）与 `aarch64`（`arm64`）架构的 Linux，systemd（Debian、Ubuntu）和 OpenRC（Alpine）均可。
 - 目标机器需要能访问 GitHub。
-- 官方 `install.sh` 托管在 `monitor-probe/monitor` 仓库，而不是本仓库；脚本仅在安装或检测到新版 agent 时下载它，不会安装 hub。
+- 官方 `install.sh` 托管在 `monitor-probe/monitor` 仓库；脚本只在安装、升级（检测到新版时）或卸载时下载它，不会安装 hub。

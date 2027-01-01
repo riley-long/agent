@@ -1,4 +1,7 @@
 #!/bin/sh
+# DEPRECATED: superseded by magent.sh (menu + status/restart/update/uninstall/install).
+# Kept only so that old links keep working; setup-helper.sh now installs magent.sh.
+#
 # monitor-agent helper: install or upgrade from GitHub (no hub download endpoints required).
 #
 #   monitor-agent-install --server https://hub.example.com <token>
