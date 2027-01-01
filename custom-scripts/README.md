@@ -10,6 +10,7 @@
 |---|---|
 | `setup-helper.sh` | 一键把 `magent` 装到 `/usr/local/bin/magent`，并建立兼容命令 `monitor-agent-update`、`monitor-agent-install`；不会改动或重启正在运行的 agent |
 | `magent.sh` | 管理脚本本体：菜单式查看状态、重启、升级、卸载、安装 |
+| `node-install.sh` | 供 hub 反向代理把 `/install.sh` 302 重定向到这里使用：装好/刷新 `magent` 后，按原参数调用 GitHub 上的官方 `install.sh` 与 agent 二进制；新装未指定 `--interval` 时默认 5 秒 |
 | `monitor-agent-install.sh` | 旧版脚本，已被 `magent.sh` 取代，仅为兼容保留 |
 
 ## 一键安装管理脚本（在目标 VPS 上以 root 执行）
@@ -49,6 +50,7 @@ magent
 | `magent uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载；面板中的节点记录需手动删除 |
 | `magent interval <秒>` | 修改已安装 agent 的上报间隔（1-3600），沿用本机现有程序、不换版本，只重启一次服务 |
 | `magent install --server https://<面板域名> [--interval 5] <节点token>` | 安装新节点；不写 `--interval` 时菜单会询问，回车默认 **5 秒**（官方脚本默认是 1 秒）。也可用 `MONITOR_SERVER=https://<面板域名> magent install <节点token>`，或在菜单里按提示输入 |
+| `magent official <install.sh参数>` | 供 `node-install.sh` 调用，使面板生成的新增/升级/卸载命令无需改动即可从 GitHub 拉取文件；设置 `MAGENT_DRYRUN=1` 时只打印最终命令 |
 
 兼容旧用法：`monitor-agent-update` 等同于 `magent update`，`monitor-agent-install` 等同于 `magent install`。
 

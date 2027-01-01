@@ -7,6 +7,8 @@
 #   magent interval <seconds>   change the report interval of the installed agent
 #   magent install --server https://hub.example.com [--interval 5] <token>
 #   MONITOR_SERVER=https://hub.example.com magent install <token>
+#   magent official <install.sh args...>   run the official install.sh with these args, agent binary from GitHub
+#                                          (used by node-install.sh; MAGENT_DRYRUN=1 only prints the command)
 #
 # Compatibility: when called through the symlinks monitor-agent-update or
 # monitor-agent-install it behaves like "magent update" / "magent install".
@@ -200,6 +202,30 @@ do_interval() {
 	say "上报间隔已改为 $(current_interval) 秒"
 }
 
+# Runs the official install.sh with the caller's arguments, supplying the agent binary from GitHub.
+# node-install.sh calls this so the panel's own install / upgrade / uninstall commands work unchanged.
+do_official() {
+	want_binary=1; upgrade=""; uninstall=""; has_interval=""
+	for a in "$@"; do
+		case "$a" in
+			--binary | --binary=*) want_binary="" ;;
+			--upgrade) upgrade=1 ;;
+			--uninstall) uninstall=1; want_binary="" ;;
+			--interval | --interval=*) has_interval=1 ;;
+		esac
+	done
+	# a bare upgrade (the panel's update page) skips the restart when nothing changed
+	if [ "$#" -eq 1 ] && [ -n "$upgrade" ] && [ -z "${MAGENT_DRYRUN:-}" ]; then do_update; return; fi
+	fetch_installer || return 1
+	# a fresh install without --interval gets our default instead of the official 1 second
+	if [ -z "$upgrade$uninstall$has_interval" ] && [ -z "$(current_interval)" ]; then
+		set -- "$@" --interval "$DEFAULT_INTERVAL"
+	fi
+	if [ -n "$want_binary" ]; then bin=$(fetch_binary) || return 1; set -- "$@" --binary "$bin"; fi
+	if [ -n "${MAGENT_DRYRUN:-}" ]; then say "DRYRUN: sh $CACHE/install.sh $*"; return 0; fi
+	sh "$CACHE/install.sh" "$@"
+}
+
 do_uninstall() {
 	installed || [ -f /etc/systemd/system/$SERVICE.service ] || [ -f /etc/init.d/$SERVICE ] ||
 		{ say "本机没有安装 agent"; return 0; }
@@ -257,6 +283,7 @@ case "$cmd" in
 	uninstall) do_uninstall ;;
 	interval) do_interval "${1:-}" ;;
 	install) do_install "$@" ;;
-	-h | --help | help) sed -n '2,13p' "$0" ;;
+	official) do_official "$@" ;;
+	-h | --help | help) sed -n '2,15p' "$0" ;;
 	*) err "未知子命令：$cmd"; exit 2 ;;
 esac
