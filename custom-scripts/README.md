@@ -11,6 +11,7 @@
 | `ma.sh` | 管理脚本本体，安装为 `/usr/local/bin/ma`（兼容软链接：`magent`、`monitor-agent-update`、`monitor-agent-install`） |
 | `setup-helper.sh` | 一键安装/更新 `ma`；若本机未装 agent 会直接提示输入 hub 地址、token、上报间隔（默认 5 秒），完成后自动进入 `ma` 菜单 |
 | `node-install.sh` | 供 hub 反向代理把 `/install.sh` 302 重定向到这里使用：直接使用面板命令自带的参数完成安装（新装默认 5 秒，**不再重复询问**），打印状态后自动进入 `ma` 菜单 |
+| `vp.sh` | 独立的 `vproxy` 通用管理脚本（与 `monitor-agent` 无关，暂存于此），安装为 `/usr/local/bin/vp`，兼容 Alpine/OpenRC 与 Debian/Ubuntu/systemd |
 | `magent.sh`、`monitor-agent-install.sh` | 旧版脚本，已被 `ma.sh` 取代，仅为兼容保留 |
 
 ## 两种安装入口
@@ -64,3 +65,14 @@ curl -fsSL https://raw.githubusercontent.com/riley-long/agent/main/custom-script
 - 支持 `x86_64`（`amd64`）与 `aarch64`（`arm64`）架构的 Linux，systemd（Debian、Ubuntu）和 OpenRC（Alpine）均可。
 - 目标机器需要能访问 GitHub。
 - 官方 `install.sh` 托管在 `monitor-probe/monitor` 仓库；脚本仅在需要时下载它，不会安装 hub。
+
+## 附：vproxy 通用管理脚本（`vp.sh`）
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/riley-long/agent/main/custom-scripts/vp.sh -o /usr/local/bin/vp && chmod 755 /usr/local/bin/vp && vp
+```
+
+- 兼容 Alpine/OpenRC（`/etc/conf.d/vproxy`）与 Debian/Ubuntu/systemd（兼容 `PORT`/`USERNAME`/`PASSWORD` 分离式 `EnvironmentFile` 与内联 `ExecStart=`）。
+- 菜单：`1) 查看当前配置`（默认打码密码，`vp status --reveal` 显示明文）、`2) 重启`、`3) 修改配置`（自动备份、保留额外参数、改端口可提示联动 `nftables`/`ufw`、重启失败可一键回滚）、`0) 退出`。
+- 也支持子命令：`vp status [--reveal]`、`vp restart`、`vp config`。
+- 测试用环境变量：`VP_INIT`、`VP_BIN`、`VP_CONF`、`VP_SERVICE`、`VP_LOG`、`VP_NFT`、`VP_DRYRUN=1`。
