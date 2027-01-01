@@ -73,6 +73,6 @@ curl -fsSL https://raw.githubusercontent.com/riley-long/agent/main/custom-script
 ```
 
 - 兼容 Alpine/OpenRC（`/etc/conf.d/vproxy`）与 Debian/Ubuntu/systemd（兼容 `PORT`/`USERNAME`/`PASSWORD` 分离式 `EnvironmentFile` 与内联 `ExecStart=`）。
-- 菜单：`1) 查看当前配置`（默认打码密码，`vp status --reveal` 显示明文）、`2) 重启`、`3) 修改配置`（自动备份、保留额外参数、改端口可提示联动 `nftables`/`ufw`、重启失败可一键回滚）、`0) 退出`。
-- 也支持子命令：`vp status [--reveal]`、`vp restart`、`vp config`。
+- 菜单：`1) 查看当前配置`、`2) 重启`、`3) 修改配置`（自动备份、保留额外参数、改端口可提示联动 `nftables`/`ufw`、重启失败可一键回滚）、`0) 退出`。
+- 也支持子命令：`vp status`、`vp restart`、`vp config`。
 - 测试用环境变量：`VP_INIT`、`VP_BIN`、`VP_CONF`、`VP_SERVICE`、`VP_LOG`、`VP_NFT`、`VP_DRYRUN=1`。

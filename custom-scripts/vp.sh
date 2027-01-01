@@ -2,7 +2,7 @@
 # vp - vproxy 通用管理脚本（兼容 Alpine/OpenRC 与 Debian/Ubuntu/systemd）
 #
 #   vp                            交互菜单（1 查看当前配置 / 2 重启 / 3 修改配置 / 0 退出）
-#   vp status [--reveal]          查看服务状态与当前配置（默认打码密码）
+#   vp status                     查看服务状态与当前配置
 #   vp restart                    重启 vproxy 并校验运行状态
 #   vp config                     交互修改配置（自动备份，支持失败回滚）
 #   vp menu                       打开交互菜单
@@ -91,20 +91,6 @@ human_kb() {
 		else if (k >= 1024) printf "%.1f MB", k / 1024
 		else printf "%d kB", k
 	}'
-}
-
-mask_secret() {
-	s="$1"
-	n=${#s}
-	if [ "$n" -eq 0 ]; then
-		printf '（未设置）'
-	elif [ "$n" -ge 8 ]; then
-		head=$(printf '%s' "$s" | awk '{print substr($0, 1, 2)}')
-		tail=$(printf '%s' "$s" | awk '{print substr($0, length($0)-1)}')
-		printf '%s****%s（%d 位）' "$head" "$tail" "$n"
-	else
-		printf '****（%d 位）' "$n"
-	fi
 }
 
 sh_quote() {
@@ -502,8 +488,6 @@ show_recent_log_masked() {
 }
 
 do_status() {
-	reveal=0
-	[ "${1:-}" = "--reveal" ] && reveal=1
 	load_config || return 1
 
 	st=$(service_state)
@@ -530,11 +514,7 @@ do_status() {
 	fi
 
 	[ -n "$CFG_USER" ] && say "用户名    ：$CFG_USER" || say "用户名    ：（无认证）"
-	if [ "$reveal" = 1 ]; then
-		[ -n "$CFG_PASS" ] && say "密码      ：$CFG_PASS" || say "密码      ：（未设置）"
-	else
-		say "密码      ：$(mask_secret "$CFG_PASS")  [vp status --reveal 可看明文]"
-	fi
+	[ -n "$CFG_PASS" ] && say "密码      ：$CFG_PASS" || say "密码      ：（未设置）"
 
 	say "日志级别  ：${CFG_LOG:-info（默认）}"
 	say "最大并发  ：${CFG_CONC:-1024（默认）}"
@@ -847,7 +827,7 @@ do_config() {
 	say "监听地址  ：$CFG_BIND"
 	say "出口绑定  ：${CFG_FALLBACK:-（系统默认）}"
 	say "用户名    ：${CFG_USER:-（无认证）}"
-	say "密码      ：$(mask_secret "$CFG_PASS")"
+	say "密码      ：${CFG_PASS:-（未设置）}"
 	say "日志级别  ：${CFG_LOG:-info（默认）}"
 	say "最大并发  ：${CFG_CONC:-1024（默认）}"
 	[ -z "$CFG_USER" ] && say "${YELLOW}提醒：当前为无认证模式，公网暴露监听端口存在被滥用风险！${RESET}"
@@ -920,14 +900,14 @@ cmd=${1:-menu}
 [ $# -gt 0 ] && shift
 case "$cmd" in
 	menu) do_menu ;;
-	status | show) do_status "${1:-}" ;;
+	status | show) do_status ;;
 	restart) do_restart ;;
 	config | edit) do_config ;;
 	-h | --help | help)
-		say "用法：vp [menu | status [--reveal] | restart | config]"
+		say "用法：vp [menu | status | restart | config]"
 		;;
 	*)
-		err "未知命令：$cmd（用法：vp [menu | status [--reveal] | restart | config]）"
+		err "未知命令：$cmd（用法：vp [menu | status | restart | config]）"
 		exit 1
 		;;
 esac
