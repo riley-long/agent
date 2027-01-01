@@ -8,54 +8,59 @@
 
 | 文件 | 作用 |
 |---|---|
-| `setup-helper.sh` | 一键把 `magent` 装到 `/usr/local/bin/magent`，并建立兼容命令 `monitor-agent-update`、`monitor-agent-install`；不会改动或重启正在运行的 agent |
-| `magent.sh` | 管理脚本本体：菜单式查看状态、重启、升级、卸载、安装 |
-| `node-install.sh` | 供 hub 反向代理把 `/install.sh` 302 重定向到这里使用：装好/刷新 `magent` 后，按原参数调用 GitHub 上的官方 `install.sh` 与 agent 二进制；新装未指定 `--interval` 时默认 5 秒 |
-| `monitor-agent-install.sh` | 旧版脚本，已被 `magent.sh` 取代，仅为兼容保留 |
+| `ma.sh` | 管理脚本本体，安装为 `/usr/local/bin/ma`（兼容软链接：`magent`、`monitor-agent-update`、`monitor-agent-install`） |
+| `setup-helper.sh` | 一键安装/更新 `ma`；若本机未装 agent 会直接提示输入 hub 地址、token、上报间隔（默认 5 秒），完成后自动进入 `ma` 菜单 |
+| `node-install.sh` | 供 hub 反向代理把 `/install.sh` 302 重定向到这里使用：直接使用面板命令自带的参数完成安装（新装默认 5 秒，**不再重复询问**），打印状态后自动进入 `ma` 菜单 |
+| `magent.sh`、`monitor-agent-install.sh` | 旧版脚本，已被 `ma.sh` 取代，仅为兼容保留 |
 
-## 一键安装管理脚本（在目标 VPS 上以 root 执行）
+## 两种安装入口
+
+### 1. 复制面板命令（推荐，免输入）
+
+在后台节点安装弹窗点「复制」，直接粘贴到 VPS 执行（Caddy 会把 `/install.sh` 重定向到 `node-install.sh`）：
+- 自动装好 `ma` 并用命令里的 hub 地址和 token 直接完成安装（无额外提示）；
+- 新节点未指定 `--interval` 时默认设为 **5 秒**；已有节点保持原间隔；
+- `--upgrade` 没有新版时自动跳过、不重启；
+- 安装或升级完成后显示当前状态并自动进入 `ma` 菜单（非交互环境或设 `MA_NO_MENU=1` 时不进菜单）。
+
+### 2. 从 GitHub 直接运行一键脚本
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/riley-long/agent/main/custom-scripts/setup-helper.sh | sh
 ```
 
-重复运行即可把 `magent` 更新到仓库里的最新版。
+- 本机未安装 agent 时，自动提示输入 hub 地址、节点 token 和上报间隔（回车默认 5 秒）；
+- 本机已安装 agent 时，只更新 `ma` 不动 agent，并直接进入 `ma` 菜单。
 
-## 使用方法
+## 常用操作
 
-### 菜单方式
-
-```sh
-magent
-```
+运行 `ma` 进入菜单：
 
 ```
-======== monitor-agent 管理 ========
+======== monitor-agent 管理 (ma) ========
   1) 查看状态
   2) 重启
   3) 升级
   4) 卸载
-  5) 安装（新节点）
+  5) 安装 / 重装（更换 hub 或 token）
   6) 修改上报间隔
   0) 退出
 ```
 
-### 命令方式
+在已安装机器上选 `5` 重装时，会自动带入当前 `/opt/monitor/agent.env` 里的 hub 地址、token（脱敏显示）及当前上报间隔，直接回车即可沿用。
 
 | 命令 | 作用 |
 |---|---|
-| `magent status` | 服务状态（运行中绿色，其他红色）、开机自启、hub 地址、进程 PID、内存（自动换算 kB / MB / GB）、上报间隔和连接 |
-| `magent restart` | 重启 agent 服务 |
-| `magent update` | 下载最新 agent 与本机程序逐字节比对，**相同则不重启**；有新版才用官方 `install.sh --upgrade` 升级，沿用原有 hub 地址、token 和上报间隔 |
-| `magent uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载；面板中的节点记录需手动删除 |
-| `magent interval <秒>` | 修改已安装 agent 的上报间隔（1-3600），沿用本机现有程序、不换版本，只重启一次服务 |
-| `magent install --server https://<面板域名> [--interval 5] <节点token>` | 安装新节点；不写 `--interval` 时菜单会询问，回车默认 **5 秒**（官方脚本默认是 1 秒）。也可用 `MONITOR_SERVER=https://<面板域名> magent install <节点token>`，或在菜单里按提示输入 |
-| `magent official <install.sh参数>` | 供 `node-install.sh` 调用，使面板生成的新增/升级/卸载命令无需改动即可从 GitHub 拉取文件；设置 `MAGENT_DRYRUN=1` 时只打印最终命令 |
-
-兼容旧用法：`monitor-agent-update` 等同于 `magent update`，`monitor-agent-install` 等同于 `magent install`。
+| `ma status` | 服务状态（运行中绿色，其他红色）、开机自启、hub 地址、进程 PID、内存（自动换算 kB / MB / GB）、上报间隔和连接 |
+| `ma restart` | 重启 agent 服务 |
+| `ma update` | 下载最新 agent 与本机逐字节比对，**相同则不重启**；有新版才升级并沿用原配置 |
+| `ma uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载 |
+| `ma interval <秒>` | 修改已安装 agent 的上报间隔（1-3600），沿用现有程序、不换版本 |
+| `ma install [--server URL] [--interval 5] [token]` | 安装或重装节点 |
+| `ma official <install.sh参数>` | 供 `node-install.sh` 调用（设 `MAGENT_DRYRUN=1` 仅打印最终命令） |
 
 ## 说明
 
 - 支持 `x86_64`（`amd64`）与 `aarch64`（`arm64`）架构的 Linux，systemd（Debian、Ubuntu）和 OpenRC（Alpine）均可。
 - 目标机器需要能访问 GitHub。
-- 官方 `install.sh` 托管在 `monitor-probe/monitor` 仓库；脚本只在安装、升级（检测到新版时）或卸载时下载它，不会安装 hub。
+- 官方 `install.sh` 托管在 `monitor-probe/monitor` 仓库；脚本仅在需要时下载它，不会安装 hub。

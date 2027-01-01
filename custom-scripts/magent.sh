@@ -1,4 +1,7 @@
 #!/bin/sh
+# DEPRECATED: superseded by ma.sh (installed as /usr/local/bin/ma; magent links to ma).
+# Kept only for compatibility; setup-helper.sh and node-install.sh now install ma.sh.
+#
 # magent - monitor-agent manager (install / status / restart / update / uninstall).
 # Downloads only from GitHub (monitor-probe); the hub's own /install.sh and /agent/* are not needed.
 #
