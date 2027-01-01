@@ -15,7 +15,6 @@ ROOT=/opt/monitor
 BIN_PATH=$ROOT/monitor-agent
 ENV_FILE=$ROOT/agent.env
 CACHE=/var/cache/monitor-agent-dl
-LOG_FILE=/var/log/monitor-agent.log
 SERVICE=monitor-agent
 
 say() { printf '%s\n' "$*"; }
@@ -38,6 +37,27 @@ arch_name() {
 }
 
 installed() { [ -f "$ENV_FILE" ] && [ -x "$BIN_PATH" ]; }
+
+# colors only when writing to a terminal
+if [ -t 1 ]; then GREEN=$(printf '\033[32m'); RED=$(printf '\033[31m'); RESET=$(printf '\033[0m')
+else GREEN=""; RED=""; RESET=""; fi
+
+# running states are green, anything else red
+color_state() {
+	case "$1" in
+		started | active) printf '%s%s%s' "$GREEN" "$1" "$RESET" ;;
+		*) printf '%s%s%s' "$RED" "${1:-unknown}" "$RESET" ;;
+	esac
+}
+
+# kB -> kB / MB / GB
+human_kb() {
+	awk -v k="$1" 'BEGIN {
+		if (k >= 1048576) printf "%.2f GB", k / 1048576
+		else if (k >= 1024) printf "%.1f MB", k / 1024
+		else printf "%d kB", k
+	}'
+}
 
 agent_pid() {
 	# the supervised process is /opt/monitor/monitor-agent; match the start of its argv
@@ -79,15 +99,17 @@ do_status() {
 	say "hub 地址：  ${server:-未知}"
 	case "$init" in
 		systemd)
-			say "服务状态：  $(systemctl is-active $SERVICE 2>/dev/null)（开机自启：$(systemctl is-enabled $SERVICE 2>/dev/null)）" ;;
+			st=$(systemctl is-active $SERVICE 2>/dev/null)
+			say "服务状态：  $(color_state "$st")（开机自启：$(systemctl is-enabled $SERVICE 2>/dev/null)）" ;;
 		openrc)
 			st=$(rc-service $SERVICE status 2>/dev/null | sed -n 's/.*status: *//p')
 			en=$(rc-update show default 2>/dev/null | grep -q "^ *$SERVICE " && echo 是 || echo 否)
-			say "服务状态：  ${st:-unknown}（开机自启：$en）" ;;
+			say "服务状态：  $(color_state "$st")（开机自启：$en）" ;;
 		*) say "服务状态：  无法识别 init 系统" ;;
 	esac
 	if pid=$(agent_pid); then
-		rss=$(sed -n 's/^VmRSS:[[:space:]]*//p' /proc/$pid/status 2>/dev/null)
+		rss_kb=$(sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' /proc/$pid/status 2>/dev/null)
+		rss=$( [ -n "$rss_kb" ] && human_kb "$rss_kb" )
 		interval=$(tr '\0' ' ' < /proc/$pid/cmdline | sed -n 's/.*--interval \([0-9]*\).*/\1/p')
 		say "进程：      PID $pid，内存 ${rss:-?}，上报间隔 ${interval:-?} 秒"
 	else
@@ -98,9 +120,6 @@ do_status() {
 		say "连接：      ${conn:-无连接}"
 	fi
 	say "程序 sha256：$(sha256sum "$BIN_PATH" | cut -c1-16)"
-	say "-- 最近日志 --"
-	if [ "$init" = systemd ]; then journalctl -u $SERVICE -n 5 --no-pager 2>/dev/null
-	else tail -n 5 "$LOG_FILE" 2>/dev/null; fi
 }
 
 do_restart() {

@@ -42,7 +42,7 @@ magent
 
 | 命令 | 作用 |
 |---|---|
-| `magent status` | 服务状态、开机自启、hub 地址、进程 PID、内存、上报间隔、连接和最近日志 |
+| `magent status` | 服务状态（运行中绿色，其他红色）、开机自启、hub 地址、进程 PID、内存（自动换算 kB / MB / GB）、上报间隔和连接 |
 | `magent restart` | 重启 agent 服务 |
 | `magent update` | 下载最新 agent 与本机程序逐字节比对，**相同则不重启**；有新版才用官方 `install.sh --upgrade` 升级，沿用原有 hub 地址、token 和上报间隔 |
 | `magent uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载；面板中的节点记录需手动删除 |
