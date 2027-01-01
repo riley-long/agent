@@ -23,4 +23,4 @@ ln -sf magent /usr/local/bin/monitor-agent-update
 ln -sf magent /usr/local/bin/monitor-agent-install
 
 echo "installed: $DST (+ monitor-agent-update, monitor-agent-install -> magent)"
-echo "run: magent            # menu: 1 status, 2 restart, 3 update, 4 uninstall, 5 install, 0 exit"
+echo "run: magent            # menu: 1 status, 2 restart, 3 update, 4 uninstall, 5 install, 6 interval, 0 exit"

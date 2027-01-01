@@ -35,6 +35,7 @@ magent
   3) 升级
   4) 卸载
   5) 安装（新节点）
+  6) 修改上报间隔
   0) 退出
 ```
 
@@ -46,7 +47,8 @@ magent
 | `magent restart` | 重启 agent 服务 |
 | `magent update` | 下载最新 agent 与本机程序逐字节比对，**相同则不重启**；有新版才用官方 `install.sh --upgrade` 升级，沿用原有 hub 地址、token 和上报间隔 |
 | `magent uninstall` | 输入 `yes` 确认后调用官方 `install.sh --uninstall` 卸载；面板中的节点记录需手动删除 |
-| `magent install --server https://<面板域名> <节点token>` | 安装新节点；也可用 `MONITOR_SERVER=https://<面板域名> magent install <节点token>`，或在菜单里按提示输入 |
+| `magent interval <秒>` | 修改已安装 agent 的上报间隔（1-3600），沿用本机现有程序、不换版本，只重启一次服务 |
+| `magent install --server https://<面板域名> [--interval 5] <节点token>` | 安装新节点；不写 `--interval` 时菜单会询问，回车默认 **5 秒**（官方脚本默认是 1 秒）。也可用 `MONITOR_SERVER=https://<面板域名> magent install <节点token>`，或在菜单里按提示输入 |
 
 兼容旧用法：`monitor-agent-update` 等同于 `magent update`，`monitor-agent-install` 等同于 `magent install`。
 

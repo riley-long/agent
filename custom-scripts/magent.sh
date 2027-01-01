@@ -4,7 +4,8 @@
 #
 #   magent                      interactive menu
 #   magent status | restart | update | uninstall
-#   magent install --server https://hub.example.com <token>
+#   magent interval <seconds>   change the report interval of the installed agent
+#   magent install --server https://hub.example.com [--interval 5] <token>
 #   MONITOR_SERVER=https://hub.example.com magent install <token>
 #
 # Compatibility: when called through the symlinks monitor-agent-update or
@@ -16,6 +17,7 @@ BIN_PATH=$ROOT/monitor-agent
 ENV_FILE=$ROOT/agent.env
 CACHE=/var/cache/monitor-agent-dl
 SERVICE=monitor-agent
+DEFAULT_INTERVAL=5   # report interval (seconds) offered for new installs
 
 say() { printf '%s\n' "$*"; }
 err() { printf '错误：%s\n' "$*" >&2; }
@@ -37,6 +39,16 @@ arch_name() {
 }
 
 installed() { [ -f "$ENV_FILE" ] && [ -x "$BIN_PATH" ]; }
+
+valid_interval() {
+	case "$1" in "" | *[!0-9]*) return 1 ;; esac
+	[ "$1" -ge 1 ] && [ "$1" -le 3600 ]
+}
+
+current_interval() {
+	cat /etc/systemd/system/$SERVICE.service /etc/init.d/$SERVICE 2>/dev/null |
+		sed -n 's/.*--interval \([0-9][0-9]*\).*/\1/p' | tail -n 1
+}
 
 # colors only when writing to a terminal
 if [ -t 1 ]; then GREEN=$(printf '\033[32m'); RED=$(printf '\033[31m'); RESET=$(printf '\033[0m')
@@ -145,17 +157,22 @@ do_update() {
 }
 
 do_install() {
-	server="${MONITOR_SERVER:-}"; token=""
+	server="${MONITOR_SERVER:-}"; token=""; interval="${MONITOR_INTERVAL:-}"
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--server) [ $# -ge 2 ] || { err "--server 后面要跟地址"; return 2; }; server="$2"; shift 2 ;;
 			--server=*) server="${1#--server=}"; shift ;;
+			--interval) [ $# -ge 2 ] || { err "--interval 后面要跟秒数"; return 2; }; interval="$2"; shift 2 ;;
+			--interval=*) interval="${1#--interval=}"; shift ;;
 			-*) err "未知参数：$1"; return 2 ;;
 			*) token="$1"; shift ;;
 		esac
 	done
 	if [ -z "$server" ] && [ -t 0 ]; then printf 'hub 地址（如 https://hub.example.com）：'; read -r server; fi
 	if [ -z "$token" ] && [ -t 0 ]; then printf '节点 token（面板 > 节点 > 安装按钮）：'; read -r token; fi
+	if [ -z "$interval" ] && [ -t 0 ]; then printf '上报间隔（秒，1-3600）[%s]：' "$DEFAULT_INTERVAL"; read -r interval; fi
+	interval="${interval:-$DEFAULT_INTERVAL}"
+	valid_interval "$interval" || { err "上报间隔必须是 1-3600 的整数：$interval"; return 2; }
 	[ -n "$server" ] && [ -n "$token" ] || { err "需要 hub 地址和节点 token"; return 2; }
 	if installed; then
 		printf '本机已安装 agent，继续将用新 token 覆盖安装，确定吗？[y/N] '
@@ -163,7 +180,24 @@ do_install() {
 	fi
 	bin=$(fetch_binary) || return 1
 	fetch_installer || return 1
-	sh "$CACHE/install.sh" --server "$server" --token "$token" --binary "$bin"
+	sh "$CACHE/install.sh" --server "$server" --token "$token" --interval "$interval" --binary "$bin"
+}
+
+# Rewrites the service with a new interval through the official installer,
+# reusing the installed binary (copied by install.sh, so the version does not change).
+do_interval() {
+	installed || { err "未安装 agent"; return 1; }
+	new="${1:-}"
+	cur=$(current_interval)
+	if [ -z "$new" ]; then
+		[ -t 0 ] || { err "用法：magent interval <秒>"; return 2; }
+		printf '当前上报间隔 %s 秒，改为（秒，1-3600）：' "${cur:-?}"; read -r new
+	fi
+	valid_interval "$new" || { err "上报间隔必须是 1-3600 的整数：$new"; return 2; }
+	if [ "$new" = "$cur" ]; then say "已经是 $new 秒，无需修改"; return 0; fi
+	if [ ! -f "$CACHE/install.sh" ]; then fetch_installer || return 1; fi
+	sh "$CACHE/install.sh" --upgrade --interval "$new" --binary "$BIN_PATH" || return 1
+	say "上报间隔已改为 $(current_interval) 秒"
 }
 
 do_uninstall() {
@@ -186,8 +220,9 @@ menu() {
 		say "  3) 升级"
 		say "  4) 卸载"
 		say "  5) 安装（新节点）"
+		say "  6) 修改上报间隔"
 		say "  0) 退出"
-		printf '请选择 [0-5]：'
+		printf '请选择 [0-6]：'
 		read -r choice || exit 0
 		say ""
 		case "$choice" in
@@ -196,6 +231,7 @@ menu() {
 			3) do_update ;;
 			4) do_uninstall ;;
 			5) do_install ;;
+			6) do_interval ;;
 			0 | q | Q) exit 0 ;;
 			*) say "无效选项：$choice" ;;
 		esac
@@ -211,7 +247,7 @@ case "$(basename "$0")" in
 esac
 
 if [ $# -eq 0 ]; then
-	if [ -t 0 ]; then menu; else err "非交互环境请指定子命令：status|restart|update|uninstall|install"; exit 2; fi
+	if [ -t 0 ]; then menu; else err "非交互环境请指定子命令：status|restart|update|uninstall|install|interval"; exit 2; fi
 fi
 cmd="$1"; shift
 case "$cmd" in
@@ -219,7 +255,8 @@ case "$cmd" in
 	restart) do_restart ;;
 	update | upgrade) do_update ;;
 	uninstall) do_uninstall ;;
+	interval) do_interval "${1:-}" ;;
 	install) do_install "$@" ;;
-	-h | --help | help) sed -n '2,12p' "$0" ;;
+	-h | --help | help) sed -n '2,13p' "$0" ;;
 	*) err "未知子命令：$cmd"; exit 2 ;;
 esac
