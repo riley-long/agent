@@ -39,6 +39,7 @@ arch_name() {
 }
 
 installed() { [ -f "$ENV_FILE" ] && [ -x "$BIN_PATH" ]; }
+agent_present() { installed || [ -f /etc/systemd/system/$SERVICE.service ] || [ -f /etc/init.d/$SERVICE ]; }
 
 # colors only when writing to a terminal
 if [ -t 1 ]; then GREEN=$(printf '\033[32m'); RED=$(printf '\033[31m'); RESET=$(printf '\033[0m')
@@ -219,12 +220,60 @@ do_install() {
 	do_status || true
 }
 
+# Prompt before overwriting an existing agent via `ma official` / `node-install.sh`.
+# Returns 0 to continue, 1 to exit without modifying the installed agent.
+confirm_overwrite_official() { # $1 = new hub URL from command args (optional)
+	_co_new_server="${1:-}"
+	_co_cur_server=$(read_env MONITOR_SERVER)
+	_co_cur_token=$(read_env MONITOR_TOKEN)
+	_co_cur_interval=$(current_interval)
+
+	say "检测到本机已安装 monitor-agent："
+	say "  当前 hub   : ${_co_cur_server:-未知}"
+	[ -n "$_co_cur_token" ] && say "  当前 token : $(mask_token "$_co_cur_token")"
+	[ -n "$_co_cur_interval" ] && say "  上报间隔   : ${_co_cur_interval} 秒"
+	[ -n "$_co_new_server" ] && say "  新命令 hub : $_co_new_server"
+	say "  1) 继续安装（覆盖现有配置并重启）"
+	say "  0) 退出"
+
+	if [ -t 0 ]; then
+		while :; do
+			printf '请选择 [0]：'
+			read -r _co_ans || return 1
+			_co_ans="${_co_ans:-0}"
+			case "$_co_ans" in
+				1) return 0 ;;
+				0) return 1 ;;
+				*) say "无效选项：$_co_ans（请输入 1 或 0）" ;;
+			esac
+		done
+	elif ( : </dev/tty ) 2>/dev/null; then
+		exec 3</dev/tty
+		while :; do
+			printf '请选择 [0]：'
+			read -r _co_ans <&3 || { exec 3<&-; return 1; }
+			_co_ans="${_co_ans:-0}"
+			case "$_co_ans" in
+				1) exec 3<&-; return 0 ;;
+				0) exec 3<&-; return 1 ;;
+				*) say "无效选项：$_co_ans（请输入 1 或 0）" ;;
+			esac
+		done
+	else
+		say "提示：非交互环境且本机已安装 agent，默认选择 0 退出（未覆盖）。"
+		return 1
+	fi
+}
+
 # Runs the official install.sh with the caller's arguments, supplying the agent binary from GitHub.
 # node-install.sh calls this so the panel's own install / upgrade / uninstall commands work unchanged.
 do_official() {
-	want_binary=1; upgrade=""; uninstall=""; has_interval=""
+	want_binary=1; upgrade=""; uninstall=""; has_interval=""; new_server=""; prev=""
 	for a in "$@"; do
+		if [ "$prev" = --server ]; then new_server="$a"; prev=""; continue; fi
 		case "$a" in
+			--server) prev=--server ;;
+			--server=*) new_server="${a#--server=}" ;;
 			--binary | --binary=*) want_binary="" ;;
 			--upgrade) upgrade=1 ;;
 			--uninstall) uninstall=1; want_binary="" ;;
@@ -233,6 +282,13 @@ do_official() {
 	done
 	# a bare upgrade (the panel's update page) skips the restart when nothing changed
 	if [ "$#" -eq 1 ] && [ -n "$upgrade" ] && [ -z "${MAGENT_DRYRUN:-}" ]; then do_update; return; fi
+	if [ -z "$upgrade$uninstall" ] && [ -z "${MAGENT_DRYRUN:-}" ] && agent_present; then
+		if ! confirm_overwrite_official "$new_server"; then
+			say "已退出，未修改现有 agent。"
+			[ -n "${MA_FROM_INSTALLER:-}" ] && return 10
+			return 0
+		fi
+	fi
 	fetch_installer || return 1
 	# a fresh install without --interval gets our default instead of the official 1 second
 	if [ -z "$upgrade$uninstall$has_interval" ] && [ -z "$(current_interval)" ]; then

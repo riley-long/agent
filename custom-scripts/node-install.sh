@@ -34,7 +34,14 @@ for a in "$@"; do
 	[ "$a" = --uninstall ] && is_uninstall=1
 done
 
-"$DST" official "$@"
+rc=0
+MA_FROM_INSTALLER=1 "$DST" official "$@" || rc=$?
+if [ "$rc" -eq 10 ]; then
+	exit 0
+fi
+if [ "$rc" -ne 0 ]; then
+	exit "$rc"
+fi
 
 if [ -z "$is_uninstall" ] && [ -z "${MA_NO_MENU:-}" ] && ( : </dev/tty ) 2>/dev/null; then
 	sleep 1
